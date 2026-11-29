@@ -1,8 +1,8 @@
 <?php
-
 namespace App\Services\AI;
 
 use App\Contracts\AI\AIProvider;
+use App\DTOs\AI\AIResponse;
 use Illuminate\Support\Facades\Http;
 
 class GeminiService implements AIProvider
@@ -11,29 +11,25 @@ class GeminiService implements AIProvider
         string $prompt,
         ?string $systemInstruction = null,
         ?array $responseSchema = null
-    ): array {
+    ): AIResponse {
 
-        // Prepare API payload
         $payload = [
             'model' => config('services.gemini.model'),
             'input' => $prompt,
         ];
 
-        // Add system instruction
         if ($systemInstruction !== null) {
             $payload['system_instruction'] = $systemInstruction;
         }
 
-        // Add JSON Schema
         if ($responseSchema !== null) {
             $payload['response_format'] = [
-                'type' => 'text',
+                'type'      => 'text',
                 'mime_type' => 'application/json',
-                'schema' => $responseSchema,
+                'schema'    => $responseSchema,
             ];
         }
 
-        // API Request
         $baseUrl = rtrim(
             config('services.gemini.base_url'),
             '/'
@@ -50,7 +46,6 @@ class GeminiService implements AIProvider
 
         $data = $response->json();
 
-        // Extract AI response
         $generatedText = '';
 
         foreach ($data['steps'] ?? [] as $step) {
@@ -67,24 +62,62 @@ class GeminiService implements AIProvider
             }
         }
 
-        // Normalize response
-        return [
-            'provider' => 'gemini',
+        $apiStatus = $data['status'] ?? 'failed';
 
-            'model' => $data['model'] ?? config('services.gemini.model'),
+        $status = in_array(
+            $apiStatus,
+            ['completed', 'failed'],
+            true
+        ) ? $apiStatus : 'failed';
 
-            'message' => [
-                'role' => 'assistant',
-                'content' => $generatedText,
-            ],
-
-            'usage' => [
-                'input_tokens' => $data['usage']['total_input_tokens'] ?? null,
-                'output_tokens' => $data['usage']['total_output_tokens'] ?? null,
-                'total_tokens' => $data['usage']['total_tokens'] ?? null,
-            ],
-
-            'status' => $data['status'] ?? 'unknown',
-        ];
+        return new AIResponse(
+            provider: 'gemini',
+            model: $data['model'] ?? config('services.gemini.model'),
+            content: $generatedText,
+            inputTokens: isset($data['usage']['total_input_tokens'])
+                ? (int) $data['usage']['total_input_tokens']
+                : null,
+            outputTokens: isset($data['usage']['total_output_tokens'])
+                ? (int) $data['usage']['total_output_tokens']
+                : null,
+            totalTokens: isset($data['usage']['total_tokens'])
+                ? (int) $data['usage']['total_tokens']
+                : null,
+            status: $status
+        );
     }
+
+    public function requestToolCall(
+        string $prompt,
+        array $tools,
+        ?string $systemInstruction = null
+    ): array {
+
+        $payload = [
+            'model' => config('services.gemini.model'),
+            'input' => $prompt,
+            'tools' => $tools,
+        ];
+
+        if ($systemInstruction !== null) {
+            $payload['system_instruction'] = $systemInstruction;
+        }
+
+        $baseUrl = rtrim(
+            config('services.gemini.base_url'),
+            '/'
+        );
+
+        $response = Http::acceptJson()
+            ->withHeaders([
+                'x-goog-api-key' => config('services.gemini.api_key'),
+            ])
+            ->timeout(60)
+            ->post($baseUrl . '/interactions', $payload);
+
+        $response->throw();
+
+        return $response->json();
+    }
+
 }

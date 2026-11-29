@@ -3,11 +3,11 @@
 namespace App\Services\AI;
 
 use App\Contracts\AI\AIProvider;
+use App\DTOs\AI\AIResponse;
 use InvalidArgumentException;
 
 class AIManager
 {
-    // Select AI Provider
     public function driver(?string $provider = null): AIProvider
     {
         $provider = $provider ?? config('ai.default');
@@ -16,9 +16,10 @@ class AIManager
 
         $class = $providers[$provider] ?? null;
 
-        if (!is_string($class) ||
-            !is_subclass_of($class, AIProvider::class)) {
-
+        if (
+            !is_string($class) ||
+            !is_subclass_of($class, AIProvider::class)
+        ) {
             throw new InvalidArgumentException(
                 "Unsupported AI provider: {$provider}"
             );
@@ -27,14 +28,12 @@ class AIManager
         return app($class);
     }
 
-    // Generate AI Response
     public function generate(
         string $prompt,
         ?string $systemInstruction = null,
         ?array $responseSchema = null,
         ?string $provider = null
-    ): array {
-
+    ): AIResponse {
         return $this->driver($provider)->generate(
             $prompt,
             $systemInstruction,
